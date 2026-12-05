@@ -51,9 +51,44 @@ def test_add_record_inserts_row(tmp_path):
 
     decoded = json.loads(morphemes_json)
     assert decoded == [
-        {"surface": "古池", "reading": "フルイケ", "pos": "名詞", "mora": 4},
-        {"surface": "や", "reading": "ヤ", "pos": "助詞", "mora": 1},
+        {
+            "surface": "古池", "reading": "フルイケ", "pos": "名詞", "mora": 4,
+            "pos_sub": "", "conj_type": "", "conj_form": "",
+        },
+        {
+            "surface": "や", "reading": "ヤ", "pos": "助詞", "mora": 1,
+            "pos_sub": "", "conj_type": "", "conj_form": "",
+        },
     ]
+
+
+def test_add_record_stores_pos_detail_and_conjugation(tmp_path):
+    """品詞の中分類・活用型・活用形が morphemes_json に保存されることを確認する。"""
+    db_path = str(tmp_path / "records.db")
+    store = RecordStore(db_path)
+    morphemes = [
+        Morpheme(
+            surface="走っ", reading="ハシッ", mora=3, start=0, end=2, pos="動詞",
+            conj_type="五段-ラ行", conj_form="連用形-促音便",
+        ),
+        Morpheme(surface="て", reading="テ", mora=1, start=2, end=3, pos="助詞", pos_sub="接続助詞"),
+    ]
+
+    store.add_record(
+        guild_id=1, channel_id=2, user_id=3, message_id=4,
+        parts=("a", "b", "c"), morphemes=morphemes, app_version="1.0.0",
+    )
+
+    conn = sqlite3.connect(db_path)
+    (morphemes_json,) = conn.execute("SELECT morphemes_json FROM records").fetchone()
+    conn.close()
+    decoded = json.loads(morphemes_json)
+    assert (decoded[0]["pos_sub"], decoded[0]["conj_type"], decoded[0]["conj_form"]) == (
+        "", "五段-ラ行", "連用形-促音便",
+    )
+    assert (decoded[1]["pos_sub"], decoded[1]["conj_type"], decoded[1]["conj_form"]) == (
+        "接続助詞", "", "",
+    )
 
 
 def test_add_record_multiple_rows_accumulate(tmp_path):

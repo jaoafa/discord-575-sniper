@@ -5,6 +5,8 @@ from src.senryu.finder import (
     BREAK_IN_PART_PENALTY,
     COVERAGE_WEIGHT,
     EDGE_BONUS,
+    FRAGMENT_PENALTY,
+    MAX_FRAGMENT_HITS,
     MIN_SCORE,
     SENRYU_PATTERN,
     TANKA_PATTERN,
@@ -214,8 +216,11 @@ def test_find_candidates_strips_zero_mora_symbol_from_middle_of_part():
     assert candidates[0].text == "あいうえおかきくけこさしたちつてと"
 
 
-def _r(surface, mora, reading="", pos="名詞"):
-    return Morpheme(surface=surface, reading=reading, mora=mora, start=0, end=len(surface), pos=pos)
+def _r(surface, mora, reading="", pos="名詞", pos_sub="", conj_type="", conj_form=""):
+    return Morpheme(
+        surface=surface, reading=reading, mora=mora, start=0, end=len(surface), pos=pos,
+        pos_sub=pos_sub, conj_type=conj_type, conj_form=conj_form,
+    )
 
 
 def _brk(surface="、"):
@@ -304,6 +309,144 @@ def test_particle_ending_is_not_penalized():
     ]
     ranges = [(0, 1), (1, 2), (2, 3)]
     assert score_candidate(noun_end, ranges) == score_candidate(particle_end, ranges)
+
+
+_CLEAN_SCORE = BASE_SCORE + COVERAGE_WEIGHT + 2 * EDGE_BONUS
+_RANGES = [(0, 1), (1, 2), (2, 3)]
+
+
+def _fragment_score(first=None, second=None, third=None):
+    """動詞(終止形) 3 つの基準の並びの一部を差し替えて score を返す。"""
+    base = [
+        _r("あいうえお", 5, pos="動詞", conj_form="終止形-一般"),
+        _r("かきくけこさし", 7, pos="動詞", conj_form="終止形-一般"),
+        _r("たちつてと", 5, pos="動詞", conj_form="終止形-一般"),
+    ]
+    for i, m in enumerate((first, second, third)):
+        if m is not None:
+            base[i] = m
+    return score_candidate(base, _RANGES)[0]
+
+
+def test_fragment_baseline_has_no_penalty():
+    """断片規則に当たらない並びは減点されないことを確認する。"""
+    assert _fragment_score() == pytest.approx(_CLEAN_SCORE)
+
+
+def test_prefix_at_part_end_is_penalized():
+    """パート末尾が接頭辞の候補は FRAGMENT_PENALTY だけ低いことを確認する。"""
+    score = _fragment_score(first=_r("あいうえお", 5, pos="接頭辞"))
+    assert score == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY)
+
+
+def test_prefix_penalty_ignores_trailing_symbol():
+    """パート末尾の記号(mora=0)を読み飛ばして接頭辞を判定することを確認する。"""
+    morphemes = [
+        _r("あいうえお", 5, pos="接頭辞"), _brk(),
+        _r("かきくけこさし", 7, pos="動詞"), _r("たちつてと", 5, pos="動詞"),
+    ]
+    score = score_candidate(morphemes, [(0, 2), (2, 3), (3, 4)])[0]
+    assert score == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY)
+
+
+def test_suru_after_noun_boundary_is_penalized():
+    """名詞の直後でサ変の「する」が始まる境界は減点され、他の動詞では減点されないことを確認する。"""
+    suru = _r("かきくけこさし", 7, pos="動詞", conj_type="サ行変格", conj_form="連用形-一般")
+    assert _fragment_score(first=_r("あいうえお", 5), second=suru) == pytest.approx(
+        _CLEAN_SCORE - FRAGMENT_PENALTY
+    )
+    other = _r("かきくけこさし", 7, pos="動詞", conj_type="五段-カ行", conj_form="連用形-一般")
+    assert _fragment_score(first=_r("あいうえお", 5), second=other) == pytest.approx(_CLEAN_SCORE)
+    verb_left = _r("あいうえお", 5, pos="動詞", conj_form="終止形-一般")
+    assert _fragment_score(first=verb_left, second=suru) == pytest.approx(_CLEAN_SCORE)
+
+
+def test_sugi_after_adjective_stem_boundary_is_penalized():
+    """形容詞語幹の直後で「すぎ」が始まる境界は減点され、語幹以外では減点されないことを確認する。"""
+    sugi = _r("すぎて", 7, reading="スギ", pos="動詞", conj_form="連用形-一般")
+    stem = _r("あいうえお", 5, pos="形容詞", conj_form="語幹-一般")
+    assert _fragment_score(first=stem, second=sugi) == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY)
+    not_stem = _r("あいうえお", 5, pos="形容詞", conj_form="終止形-一般")
+    assert _fragment_score(first=not_stem, second=sugi) == pytest.approx(_CLEAN_SCORE)
+
+
+@pytest.mark.parametrize("pos,conj_form", [
+    ("動詞", "連用形-促音便"),
+    ("動詞", "連用形-撥音便"),
+    ("動詞", "連用形-イ音便"),
+    ("助動詞", "未然形-一般"),
+    ("動詞", "仮定形-一般"),
+    ("形容詞", "語幹-一般"),
+])
+def test_ending_in_midway_conjugation_is_penalized(pos, conj_form):
+    """全体の末尾が活用の途中にある候補は減点されることを確認する。"""
+    score = _fragment_score(third=_r("たちつてと", 5, pos=pos, conj_form=conj_form))
+    assert score == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY)
+
+
+@pytest.mark.parametrize("conj_form", ["連用形-一般", "終止形-一般", "連体形-一般"])
+def test_ending_in_complete_conjugation_is_not_penalized(conj_form):
+    """全体の末尾が活用の途中でない活用形なら減点されないことを確認する。"""
+    score = _fragment_score(third=_r("たちつてと", 5, pos="動詞", conj_form=conj_form))
+    assert score == pytest.approx(_CLEAN_SCORE)
+
+
+@pytest.mark.parametrize("pos_sub,penalized", [
+    ("格助詞", True), ("係助詞", True), ("接続助詞", True),
+    ("終助詞", False), ("副助詞", False), ("", False),
+])
+def test_ending_in_particle_penalty_depends_on_particle_kind(pos_sub, penalized):
+    """全体の末尾が格助詞・係助詞・接続助詞なら減点され、終助詞・副助詞では減点されないことを確認する。"""
+    score = _fragment_score(third=_r("たちつてと", 5, pos="助詞", pos_sub=pos_sub))
+    expected = _CLEAN_SCORE - FRAGMENT_PENALTY if penalized else _CLEAN_SCORE
+    assert score == pytest.approx(expected)
+
+
+def test_ending_check_ignores_trailing_symbol():
+    """全体の末尾の記号(mora=0)を読み飛ばして末尾の助詞を判定することを確認する。"""
+    morphemes = [
+        _r("あいうえお", 5, pos="動詞"), _r("かきくけこさし", 7, pos="動詞"),
+        _r("たちつてと", 5, pos="助詞", pos_sub="格助詞"), _brk(),
+    ]
+    score = score_candidate(morphemes, [(0, 1), (1, 2), (2, 3)])[0]
+    assert score == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY)
+
+
+def test_fragment_penalty_is_capped_at_max_hits():
+    """3 件以上該当しても減点は MAX_FRAGMENT_HITS 件分までであることを確認する。"""
+    suru = _r("かきくけこさし", 7, pos="動詞", conj_type="サ行変格", conj_form="連用形-一般")
+    score = _fragment_score(
+        first=_r("あいうえお", 5, pos="接頭辞"),
+        second=suru,
+        third=_r("たちつてと", 5, pos="助詞", pos_sub="格助詞"),
+    )
+    assert score == pytest.approx(_CLEAN_SCORE - FRAGMENT_PENALTY * MAX_FRAGMENT_HITS)
+
+
+def test_fragment_rules_do_not_fire_without_detail_fields():
+    """品詞の詳細項目が空の形態素(旧レコード)では、接頭辞以外の規則が発火しないことを確認する。"""
+    morphemes = [
+        _r("あいうえお", 5), _r("かきくけこさし", 7, pos="動詞"), _r("たちつてと", 5, pos="助詞"),
+    ]
+    assert score_candidate(morphemes, _RANGES)[0] == pytest.approx(_CLEAN_SCORE)
+
+
+@pytest.mark.parametrize("text,parts,expected_score", [
+    # 「強|すぎ」「ど」で終わるパート・末尾の「に」の 3 件が該当し、上限の MAX_FRAGMENT_HITS 件分を引く
+    (
+        "風が強すぎて道のど真ん中に", ("風が強", "すぎて道のど", "真ん中に"),
+        1.0 - MAX_FRAGMENT_HITS * FRAGMENT_PENALTY,
+    ),
+    # 解説|し の 1 件
+    ("いうことについて解説していくぜ", ("いうことに", "ついて解説", "していくぜ"), 1.0 - FRAGMENT_PENALTY),
+    # しまったお で接頭辞に終わる 1 件
+    ("しまったおバカさんがいるようですわ", ("しまったお", "バカさんがいる", "ようですわ"), 1.0 - FRAGMENT_PENALTY),
+])
+def test_fragmented_real_messages_are_penalized(text, parts, expected_score):
+    """断片的な詠みの実例が、実際の形態素解析結果で想定どおりに減点されることを確認する。"""
+    candidates = [c for c in find_candidates(tokenize(text), text) if c.parts == parts]
+    assert len(candidates) == 1
+    assert candidates[0].score == pytest.approx(expected_score)
 
 
 def test_pick_best_prefers_higher_score_over_longer_text():

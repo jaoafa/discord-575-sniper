@@ -93,10 +93,14 @@ def _parse_morphemes(record_id: int, morphemes_json: str | None) -> list[Morphem
             surface, reading, pos, mora = d["surface"], d["reading"], d["pos"], d["mora"]
             texts_ok = all(isinstance(v, str) for v in (surface, reading, pos))
             mora_ok = isinstance(mora, int) and not isinstance(mora, bool) and mora >= 0
-            if not (texts_ok and mora_ok):
+            detail = {key: d.get(key, "") for key in ("pos_sub", "conj_type", "conj_form")}
+            detail_ok = all(isinstance(v, str) for v in detail.values())
+            if not (texts_ok and mora_ok and detail_ok):
                 raise TypeError(f"要素の型が不正です: {d!r}")
             morphemes.append(
-                Morpheme(surface=surface, reading=reading, mora=mora, start=0, end=0, pos=pos)
+                Morpheme(
+                    surface=surface, reading=reading, mora=mora, start=0, end=0, pos=pos, **detail
+                )
             )
     except (json.JSONDecodeError, KeyError, TypeError) as e:
         raise QuarantineError(

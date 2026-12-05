@@ -1,6 +1,8 @@
 import json
 import sqlite3
 
+import pytest
+
 from src import quarantine
 from src.record_store import RecordStore
 from src.senryu.tokenizer import Morpheme
@@ -343,6 +345,27 @@ def test_invalid_morphemes_abort_with_id_and_leave_db_unchanged(tmp_path, capsys
     assert err.startswith("エラー: records.id=6 の morphemes_json を解釈できません")
     assert _snapshot(path) == before
     assert _backups(path) == []
+
+
+def test_parse_morphemes_restores_detail_fields_and_defaults_old_records():
+    """品詞の詳細項目は復元され、保存される前の旧レコードでは空文字になることを確認する。"""
+    new = json.dumps([{
+        "surface": "し", "reading": "シ", "pos": "動詞", "mora": 1,
+        "pos_sub": "", "conj_type": "サ行変格", "conj_form": "連用形-一般",
+    }])
+    old = json.dumps([{"surface": "し", "reading": "シ", "pos": "動詞", "mora": 1}])
+
+    restored = quarantine._parse_morphemes(1, new)[0]
+    assert (restored.pos_sub, restored.conj_type, restored.conj_form) == ("", "サ行変格", "連用形-一般")
+    legacy = quarantine._parse_morphemes(1, old)[0]
+    assert (legacy.pos_sub, legacy.conj_type, legacy.conj_form) == ("", "", "")
+
+
+def test_parse_morphemes_rejects_non_string_detail_field():
+    """品詞の詳細項目が文字列でなければ、records.id を含む QuarantineError になることを確認する。"""
+    bad = json.dumps([{"surface": "し", "reading": "シ", "pos": "動詞", "mora": 1, "conj_form": 3}])
+    with pytest.raises(quarantine.QuarantineError, match=r"records\.id=7 の morphemes_json を解釈できません"):
+        quarantine._parse_morphemes(7, bad)
 
 
 def test_morpheme_mora_mismatch_aborts_with_id(tmp_path, capsys):
