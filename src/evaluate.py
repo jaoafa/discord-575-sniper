@@ -242,6 +242,20 @@ def merge_unique(items: list[Item]) -> list[Item]:
     return merged
 
 
+def _restore_morpheme(d: dict) -> Morpheme:
+    """保存された形態素 1 件を復元する。品詞の詳細項目が保存される前の旧レコードでは空文字にする。
+
+    詳細項目が文字列でなければ TypeError を送出する。
+    """
+    detail = {key: d.get(key, "") for key in ("pos_sub", "conj_type", "conj_form")}
+    if not all(isinstance(v, str) for v in detail.values()):
+        raise TypeError(f"品詞の詳細項目の型が不正です: {detail!r}")
+    return Morpheme(
+        surface=d["surface"], reading=d["reading"], mora=d["mora"],
+        start=0, end=0, pos=d["pos"], **detail,
+    )
+
+
 def replay(item: Item) -> str | None:
     """保存された形態素に現行の候補選択を再実行し、維持・別候補に変更・除外のいずれかを返す。
 
@@ -249,15 +263,9 @@ def replay(item: Item) -> str | None:
     overall_match が保存されていればメッセージ全体の総モーラ数を復元して coverage に反映する。
     """
     try:
-        morphemes = [
-            Morpheme(
-                surface=d["surface"], reading=d["reading"], mora=d["mora"],
-                start=0, end=0, pos=d["pos"],
-            )
-            for d in json.loads(item.morphemes_json)
-        ]
+        morphemes = [_restore_morpheme(d) for d in json.loads(item.morphemes_json)]
         span = sum(m.mora for m in morphemes)
-    except (json.JSONDecodeError, KeyError, TypeError):
+    except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
         return None
     total_mora = None
     if item.overall_match is not None and item.overall_match > 0:

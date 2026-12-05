@@ -239,6 +239,9 @@ class RecordStore:
                     "reading": m.reading,
                     "pos": m.pos,
                     "mora": m.mora,
+                    "pos_sub": m.pos_sub,
+                    "conj_type": m.conj_type,
+                    "conj_form": m.conj_form,
                 }
                 for m in morphemes
             ],

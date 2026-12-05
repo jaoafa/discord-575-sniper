@@ -64,3 +64,24 @@ def test_tokenize_word_kigou_keeps_real_mora_count():
     assert len(morphemes) == 1
     assert morphemes[0].pos == "名詞"
     assert morphemes[0].mora == 3
+
+
+def test_tokenize_sets_pos_detail_and_conjugation():
+    """品詞の中分類・活用型・活用形が Sudachi の値どおりに設定され、"*" は空文字になることを確認する。"""
+    by_surface = {m.surface: m for m in tokenize("勉強しました走ったら行けば")}
+    assert (by_surface["し"].pos, by_surface["し"].conj_type) == ("動詞", "サ行変格")
+    assert by_surface["走っ"].conj_form == "連用形-促音便"
+    assert (by_surface["ば"].pos, by_surface["ば"].pos_sub) == ("助詞", "接続助詞")
+    assert by_surface["勉強"].conj_type == ""
+    assert by_surface["勉強"].conj_form == ""
+
+
+def test_tokenize_adjective_stem_and_prefix():
+    """形容詞語幹の活用形と、接頭辞の詳細項目が空文字であることを確認する。"""
+    by_surface = {m.surface: m for m in tokenize("風が強すぎて道のど真ん中に")}
+    assert by_surface["強"].pos == "形容詞"
+    assert by_surface["強"].conj_form.startswith("語幹")
+    assert by_surface["すぎ"].reading == "スギ"
+    prefix = by_surface["ど"]
+    assert (prefix.pos, prefix.pos_sub, prefix.conj_type, prefix.conj_form) == ("接頭辞", "", "", "")
+    assert by_surface["が"].pos_sub == "格助詞"

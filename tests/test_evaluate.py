@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -65,6 +66,56 @@ def test_excluded_fixture_really_falls_below_min_score():
     span = sum(m.mora for m in morphemes)
     score, _ = score_candidate(morphemes, [(0, 5), (5, 6), (6, 7)], total_mora=round(span / 0.5))
     assert score < MIN_SCORE
+
+
+def _fragment_morphemes_json(**detail) -> str:
+    """句内に読点が 1 つあり、サ変の「する」の直前で割れ、格助詞で終わる 5-7-5 の morphemes_json を返す。
+
+    detail が空なら品詞の詳細項目を持たない旧形式、指定すれば新形式になる。
+    """
+    def entry(surface, reading, mora, pos, extra=None):
+        return {"surface": surface, "reading": reading, "mora": mora, "pos": pos, **(extra or {})}
+
+    return json.dumps([
+        entry("あ", "", 1, "名詞"), entry("、", "", 0, "補助記号"), entry("い", "", 1, "名詞"),
+        entry("うえお", "", 3, "名詞"),
+        entry("かきくけこさし", "", 7, "動詞", detail.get("suru")),
+        entry("たちつ", "", 3, "名詞"), entry("てと", "", 2, "助詞", detail.get("particle")),
+    ], ensure_ascii=False)
+
+
+_FRAGMENT_PARTS = ("あいうえお", "かきくけこさし", "たちつてと")
+_FRAGMENT_DETAIL = {
+    "suru": {"pos_sub": "", "conj_type": "サ行変格", "conj_form": "連用形-一般"},
+    "particle": {"pos_sub": "格助詞", "conj_type": "", "conj_form": ""},
+}
+
+
+def _fragment_item(morphemes_json: str) -> evaluate.Item:
+    return evaluate.Item(
+        id=1, parts=_FRAGMENT_PARTS, praised=False, other_votes=0, self_votes=0,
+        morphemes_json=morphemes_json, overall_match=0.8,
+    )
+
+
+def test_replay_applies_fragment_penalty_only_with_saved_detail_fields():
+    """品詞の詳細項目を持つ記録では断片規則の減点で除外され、旧形式の記録では従来どおり維持されることを確認する。"""
+    legacy = evaluate.replay(_fragment_item(_fragment_morphemes_json()))
+    detailed = evaluate.replay(_fragment_item(_fragment_morphemes_json(**_FRAGMENT_DETAIL)))
+    assert legacy == evaluate.OUTCOME_KEPT
+    assert detailed == evaluate.OUTCOME_EXCLUDED
+
+
+@pytest.mark.parametrize("morphemes_json", ['["x"]', '{"a": 1}', "[null]", "[1]"])
+def test_replay_returns_none_when_morphemes_json_has_unexpected_shape(morphemes_json):
+    """morphemes_json の形が想定と違う記録は、例外にならず復元不可(None)になることを確認する。"""
+    assert evaluate.replay(_fragment_item(morphemes_json)) is None
+
+
+def test_replay_returns_none_when_detail_field_is_not_a_string():
+    """品詞の詳細項目が文字列でない記録は復元不可(None)になることを確認する。"""
+    broken = {"suru": {"conj_type": 1}}
+    assert evaluate.replay(_fragment_item(_fragment_morphemes_json(**broken))) is None
 
 
 def test_report_separates_self_and_other_disapprovals(tmp_path, capsys):

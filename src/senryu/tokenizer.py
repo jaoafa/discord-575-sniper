@@ -24,6 +24,8 @@ class Morpheme:
     start/end はサニタイズ済みテキスト内の文字オフセット。
     pos は品詞の大分類(例: "名詞" "助詞")。5-7-5 各パートの開始位置として
     不自然な品詞(助詞・助動詞など)を除外する判定に使う。
+    pos_sub は品詞の中分類(例: "格助詞")、conj_type は活用型(例: "サ行変格")、conj_form は活用形(例: "連用形-促音便")。
+    Sudachi が "*"(該当なし)を返す項目と、旧レコードから復元した形態素では空文字になる。
     """
 
     surface: str
@@ -32,6 +34,15 @@ class Morpheme:
     start: int
     end: int
     pos: str = ""
+    pos_sub: str = ""
+    conj_type: str = ""
+    conj_form: str = ""
+
+
+def _pos_field(parts: tuple[str, ...], index: int) -> str:
+    """Sudachi の品詞要素を取り出す。値が無いことを表す "*" は空文字にする。"""
+    value = parts[index]
+    return "" if value == "*" else value
 
 
 def tokenize(text: str) -> list["Morpheme"]:
@@ -45,7 +56,8 @@ def tokenize(text: str) -> list["Morpheme"]:
     for m in _tokenizer_obj.tokenize(text, SplitMode.C):
         surface = m.surface()
         reading = m.reading_form()
-        pos = m.part_of_speech()[0]
+        pos_parts = m.part_of_speech()
+        pos = pos_parts[0]
         is_placeholder_reading = pos in _SYMBOL_LIKE_POS and reading == _PLACEHOLDER_READING
         mora = 0 if is_placeholder_reading else count_mora(reading)
         morphemes.append(
@@ -56,6 +68,9 @@ def tokenize(text: str) -> list["Morpheme"]:
                 start=m.begin(),
                 end=m.end(),
                 pos=pos,
+                pos_sub=_pos_field(pos_parts, 1),
+                conj_type=_pos_field(pos_parts, 4),
+                conj_form=_pos_field(pos_parts, 5),
             )
         )
     return morphemes

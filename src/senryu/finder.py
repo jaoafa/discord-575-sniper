@@ -23,6 +23,15 @@ COVERAGE_WEIGHT = 0.3
 EDGE_BONUS = 0.1
 BREAK_IN_PART_PENALTY = 0.2
 MIN_SCORE = 0.5
+# 断片的な候補の減点幅も暫定値で、評価データを見て調整する。
+FRAGMENT_PENALTY = 0.15
+MAX_FRAGMENT_HITS = 2
+
+# 活用の途中で終わっているとみなす活用形(Sudachi の conj_form の接頭辞)。
+_MIDWAY_CONJ_FORMS = ("連用形-促音便", "連用形-撥音便", "連用形-イ音便", "未然形", "仮定形", "語幹")
+_CONJUGATING_POS = {"動詞", "助動詞", "形容詞"}
+# 全体の末尾に来ると文が続くはずの助詞(終助詞・副助詞は含めない)。
+_CONTINUING_PARTICLES = {"格助詞", "係助詞", "接続助詞"}
 
 # 句の切れ目の手掛かりになる記号。改行は surface に \n を含む空白形態素で判定する。
 _BREAK_CHARS = set("、。,.，．!?！？…‥")
@@ -75,6 +84,51 @@ def _is_boundary(m: Morpheme) -> bool:
     return _is_break(m) or m.pos == "空白"
 
 
+def _last_voiced(morphemes: list[Morpheme], start: int, end: int) -> Morpheme | None:
+    """範囲 [start, end) の、末尾側の mora=0(記号・空白)を除いた最後の形態素を返す。"""
+    while end > start and morphemes[end - 1].mora == 0:
+        end -= 1
+    return morphemes[end - 1] if end > start else None
+
+
+def _first_voiced(morphemes: list[Morpheme], start: int, end: int) -> Morpheme | None:
+    """範囲 [start, end) の、先頭側の mora=0(記号・空白)を除いた最初の形態素を返す。"""
+    while start < end and morphemes[start].mora == 0:
+        start += 1
+    return morphemes[start] if start < end else None
+
+
+def _count_fragment_hits(morphemes: list[Morpheme], part_ranges: list[tuple[int, int]]) -> int:
+    """文や語の途中で割れている兆候の数を数える。
+
+    次を 1 件ずつ数える。パート末尾が接頭辞、名詞の直後でサ変の「する」が始まる境界、形容詞語幹の直後で「すぎ」が始まる境界、全体の末尾が活用の途中、全体の末尾が格助詞・係助詞・接続助詞。
+    活用形・活用型・助詞の中分類が空の形態素(旧レコード)では、接頭辞以外は数えない。
+    """
+    hits = 0
+    for s, e in part_ranges:
+        last = _last_voiced(morphemes, s, e)
+        if last is not None and last.pos == "接頭辞":
+            hits += 1
+
+    for (left_s, left_e), (right_s, right_e) in zip(part_ranges, part_ranges[1:]):
+        left = _last_voiced(morphemes, left_s, left_e)
+        right = _first_voiced(morphemes, right_s, right_e)
+        if left is None or right is None or right.pos != "動詞":
+            continue
+        if left.pos == "名詞" and right.conj_type == "サ行変格":
+            hits += 1
+        if left.pos == "形容詞" and left.conj_form.startswith("語幹") and right.reading == "スギ":
+            hits += 1
+
+    end = _last_voiced(morphemes, *part_ranges[-1])
+    if end is not None:
+        if end.pos in _CONJUGATING_POS and end.conj_form.startswith(_MIDWAY_CONJ_FORMS):
+            hits += 1
+        if end.pos == "助詞" and end.pos_sub in _CONTINUING_PARTICLES:
+            hits += 1
+    return hits
+
+
 def score_candidate(
     morphemes: list[Morpheme],
     part_ranges: list[tuple[int, int]],
@@ -92,7 +146,7 @@ def score_candidate(
     パート境界の前後がともに名詞の場合は語の途中で割れている可能性が高いため減点する。
     減点は全パート境界に占める該当境界の割合に比例し、最大で句読点・改行1つ分とする。
     境界の数が多い短歌が不利にならないようにするためである。
-    助詞・助動詞で終わるかどうかは見ない。
+    文や語の途中で割れた兆候(_count_fragment_hits を参照)は、1 件ごとに FRAGMENT_PENALTY、最大 MAX_FRAGMENT_HITS 件分まで減点する。終助詞・副助詞や助動詞で終わるだけでは減点しない。
     単一メッセージ内探索(本モジュール)と複数メッセージ結合探索(chain.py)の
     両方から使う共通の判定なので、モジュール非公開名にしていない。
     """
@@ -128,6 +182,7 @@ def score_candidate(
         + EDGE_BONUS * (start_aligned + end_aligned)
         - BREAK_IN_PART_PENALTY * inner_breaks
         - BREAK_IN_PART_PENALTY * mid_word_split_ratio
+        - FRAGMENT_PENALTY * min(_count_fragment_hits(morphemes, part_ranges), MAX_FRAGMENT_HITS)
     )
     return score, coverage
 
