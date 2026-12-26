@@ -91,7 +91,7 @@ def _rejection_reason(morphemes: list[Morpheme], ranges: Split) -> str | None:
         if not can_start_part(morphemes[s]):
             return f"第{number}句の先頭が付属語です(品詞: {morphemes[s].pos})"
     if has_unknown_mora_word(morphemes[ranges[0][0]:ranges[-1][1]]):
-        return "記号・空白以外で読みが取れない語(未知語)を含みます"
+        return "読みが取れない語(未知語)または複数桁の数字を含みます"
     if not all(has_substantive_mora(morphemes[s:e]) for s, e in ranges):
         return "促音(ッ)だけで構成された句があります"
     score, _ = score_candidate(morphemes, ranges)

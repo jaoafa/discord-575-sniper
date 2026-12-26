@@ -70,7 +70,7 @@ def test_build_explanation_reports_unknown_mora_word():
         _m("たちつてと", 5),
     ]
     result = build_explanation("あいうえおかきくけこさしVlogたちつてと", morphemes)
-    assert "記号・空白以外で読みが取れない語(未知語)を含みます" in result
+    assert "読みが取れない語(未知語)または複数桁の数字を含みます" in result
     assert "検出されます" not in result
 
 

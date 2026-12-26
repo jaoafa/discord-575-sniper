@@ -387,7 +387,7 @@ def _ineligible_cases() -> list[tuple[list[Morpheme], str]]:
                 Morpheme(surface="Vlog", reading="", mora=0, start=0, end=4, pos="名詞"),
                 Morpheme(surface="かきくけこさし", reading="", mora=7, start=4, end=11, pos="名詞"),
             ],
-            "記号・空白以外で読みが取れない語(未知語)を含みます",
+            "読みが取れない語(未知語)または複数桁の数字を含みます",
         ),
         (
             [Morpheme(surface="っっっっっ", reading="ッッッッッ", mora=5, start=0, end=5, pos="記号")],

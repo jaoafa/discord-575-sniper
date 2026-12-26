@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 
 from .tokenizer import Morpheme
@@ -14,6 +15,9 @@ _NON_STARTING_POS = {"助詞", "助動詞", "接尾辞", "補助記号", "空白
 # 5-7-5 に収まってしまう false positive の原因になるため、
 # この品詞集合に含まれない mora=0 形態素を含む候補は除外する。
 _ZERO_MORA_IGNORE_POS = {"補助記号", "空白"}
+
+# Sudachi は複数桁の数字の読みを 1 桁ずつ返し(「25」→「ニイツ」)、実際の発音とモーラ数がずれる。
+_DIGIT_RE = re.compile(r"[0-9０-９]")
 
 # 候補の「質」を決めるスコア(0.0〜1.0 付近)の定数。句読点・改行・全体一致度は
 # あくまでソフトな手掛かりで、単独では候補を禁止しない。値は暫定で、
@@ -52,13 +56,16 @@ def can_start_part(m: Morpheme) -> bool:
 
 
 def has_unknown_mora_word(morphemes: list[Morpheme]) -> bool:
-    """読みが取得できず mora=0 になった、記号・空白以外の形態素が含まれるかを判定する。
+    """モーラ数を信頼できない形態素が含まれるかを判定する。
+
+    対象は、読みが取得できず mora=0 になった記号・空白以外の形態素と、数字を 2 桁以上含む形態素。
 
     単一メッセージ内探索(本モジュール)と複数メッセージ結合探索(chain.py)の
     両方から使う共通の判定なので、モジュール非公開名にしていない。
     """
     return any(
-        m.mora == 0 and m.pos not in _ZERO_MORA_IGNORE_POS
+        (m.mora == 0 and m.pos not in _ZERO_MORA_IGNORE_POS)
+        or len(_DIGIT_RE.findall(m.surface)) >= 2
         for m in morphemes
     )
 
