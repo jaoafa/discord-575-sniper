@@ -77,7 +77,7 @@ def chain_ineligibility_reason(morphemes: list[Morpheme]) -> str | None:
     if not can_start_part(morphemes[0]):
         return f"先頭の形態素が付属語です(品詞: {morphemes[0].pos})"
     if has_unknown_mora_word(morphemes):
-        return "記号・空白以外で読みが取れない語(未知語)を含みます"
+        return "読みが取れない語(未知語)または複数桁の数字を含みます"
     # 「っっっっっ」のように促音しか無い発話や、句内に句読点・改行が過剰に混ざった
     # 質の低いメッセージはチェーンに加えない(単一メッセージ内検出と同じ基準)。
     if not has_substantive_mora(morphemes):
@@ -126,7 +126,7 @@ class ChainTracker:
             user_id: メッセージ投稿者の ID。
             message_id: メッセージの ID。
             text: サニタイズ済みのメッセージ本文。
-            morphemes: text を形態素解析した結果。総モーラ数の算出、先頭形態素が付属語(助詞・助動詞など)でないかの判定(can_start_part())、および未知語(非記号品詞の mora=0 形態素)を含まないかの判定(has_unknown_mora_word())に使う。
+            morphemes: text を形態素解析した結果。総モーラ数の算出、先頭形態素が付属語(助詞・助動詞など)でないかの判定(can_start_part())、およびモーラ数を信頼できない形態素を含まないかの判定(has_unknown_mora_word())に使う。
             now: 現在時刻を表す単調増加する秒数(例: time.monotonic())。
                 呼び出し側から注入することでテスト時に任意の時刻を扱える。
 

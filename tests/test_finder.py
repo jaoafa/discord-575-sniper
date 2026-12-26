@@ -12,6 +12,7 @@ from src.senryu.finder import (
     TANKA_PATTERN,
     Candidate,
     find_candidates,
+    has_unknown_mora_word,
     pick_best,
     score_candidate,
 )
@@ -561,3 +562,21 @@ def test_find_candidates_passes_total_mora_to_candidate_coverage():
     assert default[0].coverage == 1.0
     assert scaled[0].coverage == 0.5
     assert scaled[0].score == pytest.approx(default[0].score - COVERAGE_WEIGHT * 0.5)
+
+
+@pytest.mark.parametrize("number", ["25", "２５", "2.5", "1,000"])
+def test_has_unknown_mora_word_rejects_multi_digit_number(number):
+    """数字を 2 桁以上含む形態素は、読みが桁ごとになるため対象になる。"""
+    assert has_unknown_mora_word(tokenize(f"{number}円"))
+
+
+@pytest.mark.parametrize("text", ["1人", "3つ"])
+def test_has_unknown_mora_word_keeps_single_digit_number(text):
+    """1 桁の数字は読みが一意なので対象にしない。"""
+    assert not has_unknown_mora_word(tokenize(text))
+
+
+def test_find_candidates_excludes_multi_digit_number():
+    """「25日」を含む文は、桁ごとの読みで 5-7-5 になっても候補にしない。"""
+    text = "奇遇だねうちの会社も25日が"
+    assert find_candidates(tokenize(text), text) == []
